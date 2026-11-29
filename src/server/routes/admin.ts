@@ -418,7 +418,7 @@ adminRoutes.post('/products',async(c)=>{
   const automaticImage=b.disableAutoImage!==true&&!b.imageUrl?await autoProductImage(db,c.get('services').media,name):null;
   const imageUrl=b.disableAutoImage===true?null:b.imageUrl||automaticImage?.imageUrl||null;
   await db.prepare(`INSERT INTO products(id,tenant_id,category_id,sku,ean,name,description,image_url,sale_mode,unit_label,pricing_unit_grams,min_qty,step_qty,price_cents,promo_price_cents,unit_price_cents,unit_weight_grams,is_featured,is_active,physical_qty,reserved_qty,low_stock_threshold,created_at,updated_at,custom_config_json,auto_image_disabled) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,?)`)
-    .bind(id,tid,b.categoryId||null,b.sku||null,selected==='unit'||selected==='dual'?ean:null,name,b.description||'',imageUrl,isWeight?'weight':'unit',isWeight?'kg':(b.unitLabel||'un'),1000,min,step,price,b.promoPriceCents==null?null:Number(b.promoPriceCents),unitPrice,unitWeight,b.featured?1:0,b.active===false?0:1,stock,Number(b.lowStockThreshold)||0,time,time,customConfig,b.disableAutoImage===true?1:0).run();
+    .bind(id,tid,b.categoryId||null,b.sku||null,selected==='unit'||selected==='dual'?ean:null,name,b.description||'',imageUrl,isWeight?'weight':'unit',isWeight?'kg':'un',1000,min,step,price,b.promoPriceCents==null?null:Number(b.promoPriceCents),unitPrice,unitWeight,b.featured?1:0,b.active===false?0:1,stock,Number(b.lowStockThreshold)||0,time,time,customConfig,b.disableAutoImage===true?1:0).run();
   return c.json({id,imageUrl,photoSource:automaticImage?.source||'manual'},201);
 });
 adminRoutes.patch('/products/:id',async(c)=>{
@@ -433,6 +433,11 @@ adminRoutes.patch('/products/:id',async(c)=>{
     delete b.customConfig;b.minQty=1;b.stepQty=1;
   }
   if(b.ean!==undefined){const ean=b.ean==null||String(b.ean).trim()===''?null:String(b.ean).trim();if(ean!==null&&!(/^(?:\\d{8}|\\d{12,14})$/.test(ean)))return c.json({error:'O EAN deve conter 8, 12, 13 ou 14 dígitos.'},400);b.ean=ean;}
+  // A unidade de medida é derivada da modalidade, nunca do rótulo do formulário.
+  if(b.unitLabel!==undefined||b.unit_label!==undefined){
+    delete b.unit_label;delete b.unitLabel;
+    if(current.sale_mode==='unit'||current.sale_mode==='weight')b.unitLabel=current.sale_mode==='unit'?'un':'kg';
+  }
   const requestedMode=b.saleMode;
   if(requestedMode!==undefined){
     if(!['weight','dual'].includes(requestedMode)||current.sale_mode!=='weight'||current.stock_pool_id)return c.json({error:'Só é possível alternar peso e peso/unidade em produtos cadastrados por peso, sem estoque compartilhado.'},400);
