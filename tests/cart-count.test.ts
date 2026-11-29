@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {countCartItems,removeCartSelection} from '../src/shared/cart';
+import {countCartItems,removeCartSelection,unitQuantityRules,isValidUnitQuantity,changeUnitQuantity} from '../src/shared/cart';
 
 describe('contagem de itens na cesta por produto diferente',()=>{
  it('conta quatro produtos, sem somar gramas nem unidades',()=>{
@@ -48,5 +48,27 @@ describe('botão Remover da cesta',()=>{
   const cartela={product:{id:'ovos'},variant:{id:'30'},purchaseMode:'variants',quantity:1};
   const duzia={product:{id:'ovos'},variant:{id:'12'},purchaseMode:'variants',quantity:2};
   expect(removeCartSelection([cartela,duzia],cartela)).toEqual([duzia]);
+ });
+});
+
+describe('quantidade de produtos por unidade',()=>{
+ it('respeita o incremento de 10 cadastrado mesmo com mínimo 1',()=>{
+  const rules=unitQuantityRules({sale_mode:'unit',min_qty:1,step_qty:10});
+  expect(rules).toEqual({minimum:10,step:10});
+  expect(isValidUnitQuantity(1,rules)).toBe(false);
+  expect(isValidUnitQuantity(10,rules)).toBe(true);
+  expect(changeUnitQuantity(10,1,rules)).toBe(20);
+  expect(changeUnitQuantity(10,-1,rules)).toBe(10);
+  expect(changeUnitQuantity(11,1,rules)).toBe(20);
+ });
+ it('permite uma unidade quando o incremento cadastrado é um',()=>{
+  const rules=unitQuantityRules({sale_mode:'unit',min_qty:1,step_qty:1});
+  expect(isValidUnitQuantity(1,rules)).toBe(true);
+  expect(changeUnitQuantity(1,1,rules)).toBe(2);
+ });
+ it('alinha o mínimo ao múltiplo aceito pelo servidor e preserva a venda mista',()=>{
+  expect(unitQuantityRules({sale_mode:'unit',min_qty:3,step_qty:2})).toEqual({minimum:4,step:2});
+  expect(unitQuantityRules({sale_mode:'weight',min_qty:100,step_qty:50})).toEqual({minimum:1,step:1});
+  expect(unitQuantityRules({sale_mode:'variants',min_qty:10,step_qty:10})).toEqual({minimum:1,step:1});
  });
 });

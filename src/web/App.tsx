@@ -6,7 +6,7 @@ import {SuggestionSettings,CheckoutSuggestionModal} from './CheckoutSuggestions'
 import {createPortal,flushSync} from 'react-dom';
 import {Apple,ArrowLeft,ArrowRight,BarChart3,Box,Check,ChevronDown,Clock,DoorOpen,Eye,EyeOff,Leaf,LogOut,Menu,MessageCircle,Package,Plus,RefreshCw,Search,Settings,ShoppingBasket,ShoppingCart,Store,Truck,Users,Trash2,X,LayoutDashboard,Tags,History,ClipboardList,ShieldCheck,Send,Image as ImageIcon,Phone,MapPin,Printer} from 'lucide-react';
 import {calculateDeliveryFeeCents,calculateCardFeeCents,calculateLineTotalCents,formatBRL,formatWeightGrams,formatQuantityDisplay,parseBRLToCents,getDiscountPercent,ORDER_STATUS_LABELS,PAYMENT_METHOD_LABELS} from '../shared/pricing';
-import {countCartItems,removeCartSelection} from '../shared/cart';
+import {countCartItems,removeCartSelection,unitQuantityRules,changeUnitQuantity,isValidUnitQuantity} from '../shared/cart';
 import {vanityStoreSlug,storeHomeUrl,hortifrutiHomeRoute,HORTIFRUTI_ADMIN_URL} from '../shared/store-domain';
 import {prepareBrandImage,IMAGE_ACCEPT} from './image-upload';
 import CarouselManager from './CarouselManager';
@@ -356,7 +356,8 @@ function ProductCard({p,getLine,setLine}:any){
  const [purchaseMode,setPurchaseMode]=useState<'weight'|'unit'>(p.sale_mode==='unit'?'unit':'weight');
  // Mantém o valor digitado como texto para permitir selecionar, apagar e reescrever sem forçar o mínimo a cada tecla.
  const [weightInput,setWeightInput]=useState(String(Number(p.min_qty)||100));
- const [unitInput,setUnitInput]=useState('1');
+ const unitRules=unitQuantityRules(p);
+ const [unitInput,setUnitInput]=useState(String(unitRules.minimum));
  const mode:PurchaseMode=p.sale_mode==='variants'?'variants':dual?purchaseMode:p.sale_mode;
  const current=mode==='variants'?variant||null:null;
  const selectedLine:CartLine={product:p,variant:current,purchaseMode:mode,quantity:1};
@@ -369,17 +370,17 @@ function ProductCard({p,getLine,setLine}:any){
  const quantityText=isWeight?weightInput:unitInput;
  const quantity=Number(quantityText);
  const validQuantity=quantityText.trim()!==''&&/^\d+$/.test(quantityText.trim())&&Number.isSafeInteger(quantity)&&quantity>0&&
-   (isWeight?quantity>=weightMin&&quantity%weightStep===0:quantity>=1);
+   (isWeight?quantity>=weightMin&&quantity%weightStep===0:isValidUnitQuantity(quantity,unitRules));
  // Evita calcular o preço com quantidade vazia ou inválida enquanto o usuário ainda está digitando.
  const total=validQuantity?calculateLineTotalCents(price,quantity,mode,p.pricing_unit_grams||1000):null;
  const unitDisabled=dual&&p.unit_available===0;
  const changeBy=(delta:number)=>{
    if(isWeight)setWeightInput(String(Math.max(weightMin,(Number.isSafeInteger(quantity)?quantity:0)+delta*weightStep)));
-   else setUnitInput(String(Math.max(1,(Number.isSafeInteger(quantity)?quantity:0)+delta)));
+   else setUnitInput(String(changeUnitQuantity(quantity,delta,unitRules)));
  };
  const restoreEmpty=()=>{
    if(isWeight&&weightInput.trim()==='')setWeightInput(String(weightMin));
-   if(!isWeight&&unitInput.trim()==='')setUnitInput('1');
+   if(!isWeight&&unitInput.trim()==='')setUnitInput(String(unitRules.minimum));
  };
  return <article className="product-card">
   <div className="product-photo"><img src={img(p.image_url)} loading="lazy"/>
@@ -409,7 +410,7 @@ function ProductCard({p,getLine,setLine}:any){
       <input
         aria-label={isWeight?'Quantidade em gramas':'Quantidade de unidades'}
         type="number" inputMode="numeric"
-        min={isWeight?weightMin:1} step={isWeight?weightStep:1}
+        min={isWeight?weightMin:unitRules.minimum} step={isWeight?weightStep:unitRules.step}
         value={quantityText}
         onChange={e=>isWeight?setWeightInput(e.target.value):setUnitInput(e.target.value)}
         onBlur={restoreEmpty}
@@ -417,7 +418,7 @@ function ProductCard({p,getLine,setLine}:any){
       <span>{isWeight?'g':'un'}</span>
       <button type="button" aria-label="Aumentar quantidade" onClick={()=>changeBy(1)}>+</button>
     </div>
-    {!validQuantity&&<small className="quantity-help" role="status">{quantityText.trim()===''?'Digite a quantidade desejada.':isWeight?`Informe pelo menos ${weightMin} g, em incrementos de ${weightStep} g.`:'Informe uma quantidade inteira maior que zero.'}</small>}
+    {!validQuantity&&<small className="quantity-help" role="status">{quantityText.trim()===''?'Digite a quantidade desejada.':isWeight?`Informe pelo menos ${weightMin} g, em incrementos de ${weightStep} g.`:`Informe pelo menos ${unitRules.minimum} un, em incrementos de ${unitRules.step} un.`}</small>}
     <button className="add-btn" type="button" disabled={!validQuantity||(mode==='unit'&&unitDisabled)}
       onClick={()=>{if(validQuantity)setLine(p,current,mode,getLine(p,current,mode)+quantity);}}>
       <Plus size={16}/> Adicionar
@@ -435,15 +436,17 @@ function CartSummary({cart,subtotal,store,onQty,onRemove,onCheckout}:any){
   <div className="cart-title"><div><span className="cart-title-icon"><ShoppingCart size={19}/></span><span><b>Seu carrinho</b><small>{cartItemCount} {cartItemCount===1?'item':'itens'} no carrinho</small></span></div><span className="cart-qty-pill" aria-label={`${cartItemCount} ${cartItemCount===1?'item':'itens'}`}>{cartItemCount}</span></div>
   {cart.length===0?<div className="cart-empty"><div>🛒</div><b>Seu carrinho está vazio</b><p>Adicione produtos para começar.</p></div>:<>
   <div className="cart-lines">{cart.map((line:CartLine)=>{
-    const step=line.purchaseMode==='weight'?Number(line.product.step_qty||50):1;
-    const minimum=line.purchaseMode==='weight'?Number(line.product.min_qty||100):1;
+    const unitRules=unitQuantityRules(line.product);
+    const step=line.purchaseMode==='weight'?Number(line.product.step_qty||50):unitRules.step;
+    const minimum=line.purchaseMode==='weight'?Number(line.product.min_qty||100):unitRules.minimum;
+    const decreased=line.quantity-step;
     const display=line.purchaseMode==='variants'?line.variant?.name:line.purchaseMode==='weight'?'Compra por kg':'Compra por unidade';
     const label= formatQuantityDisplay(line.quantity,line.purchaseMode,line.purchaseMode==='weight'?'kg':'un',line.variant?.name);
     return <div className="cart-line" key={cartLineKey(line)}><img src={img(line.product.image_url)}/><div className="cart-line-meta"><b>{line.product.name}</b><small>{display} · {label}</small>{line.customization&&<small className="customization-details">{resolveCustomSelection(readCustomConfig(line.product.custom_config_json)!,line.customization).details}</small>}<strong>{money(cartLineTotal(line))}</strong>
       <button type="button" className="cart-line-remove" aria-label={`Remover ${line.product.name} do carrinho`}
         onClick={()=>onRemove(line)}><Trash2 size={13} aria-hidden="true"/> Remover</button>
     </div><div className="cart-line-qty">
-      <button type="button" onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.quantity-step,line.customization)}>−</button><span>{label}</span>
+      <button type="button" onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.purchaseMode==='unit'&&decreased<minimum?0:decreased,line.customization)}>−</button><span>{label}</span>
       <button type="button" onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.quantity+step,line.customization)}>+</button>
     </div></div>
   })}</div>
