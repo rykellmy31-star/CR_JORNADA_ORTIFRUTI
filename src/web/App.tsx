@@ -252,7 +252,7 @@ function Storefront({slugOverride}:{slugOverride?:string}={}){const slug=slugOve
  const subtotal=cart.reduce((sum,line)=>sum+cartLineTotal(line),0);
  const cartItemCount=countCartItems(cart);
  useEffect(()=>{if(cart.length===0){setSuggestionSeen(false);setCheckoutSuggestions(null);}},[cart.length]);
- const beginCheckout=()=>{if(!store?.is_open||!cart.length)return;setMobileCart(false);const options=suggestionSeen?[]:suggestedProducts(readSuggestionConfig(store.checkout_suggestions_json,categories),categories,products,cart);if(options.length){setSuggestionSeen(true);setCheckoutSuggestions(options);}else setCheckout(true);};
+ const beginCheckout=()=>{if(!store?.is_open||!cart.length)return;setMobileCart(false);const options=suggestionSeen?[]:suggestedProducts(readSuggestionConfig(store.checkout_suggestions_json,categories),categories,products,cart).filter(p=>unitQuantityRules(p).minimum===1&&stockQuantityLimit(cart,{product:p,purchaseMode:'unit',quantity:1})>=1);if(options.length){setSuggestionSeen(true);setCheckoutSuggestions(options);}else setCheckout(true);};
  const continueCheckout=()=>{setCheckoutSuggestions(null);if(store?.is_open&&cart.length)setCheckout(true);};
  const setLine=(product:any,variant:any,purchaseMode:PurchaseMode,quantity:number,customization?:CustomSelection)=>setCart(old=>{
    const targetKey=cartLineKey({product,variant,purchaseMode,quantity:1,customization});
@@ -448,15 +448,17 @@ function CartSummary({cart,subtotal,store,onQty,onRemove,onCheckout}:any){
     const step=line.purchaseMode==='weight'?Number(line.product.step_qty||50):unitRules.step;
     const minimum=line.purchaseMode==='weight'?Number(line.product.min_qty||100):unitRules.minimum;
     const decreased=line.quantity-step;
+    const canIncrease=stockQuantityLimit(cart.filter((other:CartLine)=>other!==line),line)>=line.quantity+step;
     const display=line.purchaseMode==='variants'?line.variant?.name:line.purchaseMode==='weight'?'Compra por kg':'Compra por unidade';
     const label= formatQuantityDisplay(line.quantity,line.purchaseMode,line.purchaseMode==='weight'?'kg':'un',line.variant?.name);
     return <div className="cart-line" key={cartLineKey(line)}><img src={img(line.product.image_url)}/><div className="cart-line-meta"><b>{line.product.name}</b><small>{display} · {label}</small>{line.customization&&<small className="customization-details">{resolveCustomSelection(readCustomConfig(line.product.custom_config_json)!,line.customization).details}</small>}<strong>{money(cartLineTotal(line))}</strong>
+      {!canIncrease&&<small className="quantity-help" role="status">{STOCK_LIMIT_MESSAGE}</small>}
       <button type="button" className="cart-line-remove" aria-label={`Remover ${line.product.name} do carrinho`}
         onClick={()=>onRemove(line)}><Trash2 size={13} aria-hidden="true"/> Remover</button>
     </div><div className="cart-line-qty">
       <button type="button" onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.purchaseMode==='unit'&&decreased<minimum?0:decreased,line.customization)}>−</button><span>{label}</span>
-      <button type="button" aria-label="Aumentar quantidade no carrinho" disabled={stockQuantityLimit(cart,line)<step} title={stockQuantityLimit(cart,line)<step?STOCK_LIMIT_MESSAGE:undefined} onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.quantity+step,line.customization)}>+</button>
-    {stockQuantityLimit(cart,line)<step&&<small className="quantity-help" role="status">{STOCK_LIMIT_MESSAGE}</small>}</div></div>
+      <button type="button" aria-label="Aumentar quantidade no carrinho" disabled={!canIncrease} title={!canIncrease?STOCK_LIMIT_MESSAGE:undefined} onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.quantity+step,line.customization)}>+</button>
+    </div></div>
   })}</div>
   <div className="delivery-select"><label>Bairro de entrega</label><select value={neighborhood} onChange={e=>setNeighborhood(e.target.value)}><option value="">Selecione seu bairro</option>{neighborhoods.map((n:any)=><option key={n.name} value={n.name}>{n.name}</option>)}</select></div>
   <div className="cart-calcs"><div><span>Subtotal</span><b>{money(subtotal)}</b></div><div><span>Entrega estimada</span><b>{fee===0?'Grátis':money(fee)}</b></div><div className="cart-total"><span>Total</span><b>{money(subtotal+fee)}</b></div></div>
