@@ -24,3 +24,21 @@ export function removeCartSelection<
     line.purchaseMode !== target.purchaseMode || customSelectionKey(line.customization)!==customSelectionKey(target.customization)
   );
 }
+
+/** Produtos vendidos exclusivamente por unidade seguem as mesmas regras do servidor.
+ * Venda mista por unidade e embalagens preservam o incremento de uma unidade.
+ */
+export function unitQuantityRules(product:{sale_mode?:string;min_qty?:unknown;step_qty?:unknown}) {
+  const positive=(v:unknown)=>{const n=Number(v);return Number.isSafeInteger(n)&&n>0?n:1;};
+  const step=product.sale_mode==='unit'?positive(product.step_qty):1;
+  const min=product.sale_mode==='unit'?positive(product.min_qty):1;
+  return {minimum:Math.ceil(min/step)*step,step};
+}
+export function isValidUnitQuantity(quantity:number,rules:{minimum:number;step:number}) {
+  return Number.isSafeInteger(quantity)&&quantity>=rules.minimum&&quantity%rules.step===0;
+}
+export function changeUnitQuantity(quantity:number,delta:number,rules:{minimum:number;step:number}) {
+  if(!Number.isSafeInteger(quantity)||quantity<rules.minimum)return rules.minimum;
+  const rounded=delta>0?Math.floor(quantity/rules.step)*rules.step:Math.ceil(quantity/rules.step)*rules.step;
+  return Math.max(rules.minimum,rounded+delta*rules.step);
+}
