@@ -111,3 +111,33 @@ describe('venda por kg e unidade',()=>{
  });
 
 });
+
+
+describe('rótulos do catálogo por modalidade de venda',()=>{
+ it('normaliza unidade mesmo se o cadastro enviar kg e preserva o estoque numérico',async()=>{
+  const {tenantId}=await setup();
+  const owner=await db.prepare("SELECT id,name,email,role FROM users WHERE tenant_id=? AND role='owner' LIMIT 1").bind(tenantId).first<any>();
+  const token=await signJwt({sub:owner.id,name:owner.name,email:owner.email,role:'owner',tenantId},'test-secret'.repeat(4));
+  const media:any={async putObject(){throw Error('unused')},async getObject(){return null}};
+  const app=createApp({db,media,jwtSecret:'test-secret'.repeat(4),crmApiKey:'test',appEnv:'test',evolution:{}});
+  const headers={'content-type':'application/json',authorization:'Bearer '+token};
+  const url='http://local/api/admin/products';
+  const response=await app.fetch(new Request(url,{method:'POST',headers,body:JSON.stringify({name:'Tablete branco 100 g',saleMode:'unit',unitLabel:'kg',priceCents:2350,stockQty:10,minQty:1,stepQty:1,disableAutoImage:true})}));
+  expect(response.status).toBe(201);
+  const {id}=await response.json() as any;
+  const patch=await app.fetch(new Request(url+'/'+id,{method:'PATCH',headers,body:JSON.stringify({unitLabel:'kg'})}));
+  expect(patch.status).toBe(200);
+  const list=await (await app.fetch(new Request(url,{headers}))).json() as any;
+  expect(list.products.find((p:any)=>p.id===id)).toMatchObject({sale_mode:'unit',unit_label:'un',price_cents:2350,physical_qty:10,available_internal:10});
+  const lines=await validateAndPrepareOrderLines(db,tenantId,[{product_id:id,purchase_mode:'unit',quantity:1}]);
+  expect(lines.lines[0]).toMatchObject({quantity_display:'1 un',stock_deducted_qty:1,line_total_cents:2350});
+ });
+ it('migra somente rótulos de peso indevidos sem alterar quantidades ou preços',async()=>{
+  const {tenantId,productId}=await setup();
+  await db.prepare("UPDATE products SET sale_mode='unit',unit_label='kg',physical_qty=10,reserved_qty=2,price_cents=2350 WHERE id=?").bind(productId).run();
+  const {readFileSync}=await import('node:fs');
+  const sql=readFileSync('migrations/0030_fix_unit_catalog_labels.sql','utf8');
+  await db.prepare(sql).run();
+  expect(await db.prepare('SELECT unit_label,physical_qty,reserved_qty,price_cents FROM products WHERE id=?').bind(productId).first()).toEqual({unit_label:'un',physical_qty:10,reserved_qty:2,price_cents:2350});
+ });
+});
