@@ -77,7 +77,7 @@ export function SecondFlavorIngredients({config,removed,onToggle}:{config:Custom
  const options=config.groups.filter(g=>g.kind==='included').flatMap(g=>g.options.filter(o=>o.active));
  return <section className="custom-choice-group custom-removal-group"><h3>Deseja retirar algum ingrediente?</h3><small>Opcional · Marque somente o que deseja retirar desta metade. Sem cobrança adicional.</small>{options.length?options.map(o=><label className="custom-choice-option custom-removal-option" key={o.id}><input type="checkbox" checked={removed.includes(o.id)} onChange={()=>onToggle(o.id)} aria-label={'Retirar '+o.name}/><span>{o.name}</span><b>{removed.includes(o.id)?'RETIRAR':'Manter'}</b></label>):<p>Não há ingredientes configurados para retirada. Você pode finalizar mantendo o sabor original.</p>}</section>;
 }
-export function CustomProductCard({product,img,onAdd,onChooseSecondFlavor,pendingSecondFlavor,onPickSecondFlavor,secondFlavorSize,secondFlavorTotal}:{product:any;img:(url?:string)=>string;onAdd:(choice:CustomSelection,quantity:number)=>void;onChooseSecondFlavor?:(choice:CustomSelection,quantity:number)=>void;pendingSecondFlavor?:boolean;onPickSecondFlavor?:(removals:string[])=>void;secondFlavorSize?:string;secondFlavorTotal?:number}){
+export function CustomProductCard({product,img,onAdd,onChooseSecondFlavor,pendingSecondFlavor,onPickSecondFlavor,secondFlavorSize,secondFlavorTotal,maxQuantity}:{product:any;img:(url?:string)=>string;onAdd:(choice:CustomSelection,quantity:number)=>void;onChooseSecondFlavor?:(choice:CustomSelection,quantity:number)=>void;pendingSecondFlavor?:boolean;onPickSecondFlavor?:(removals:string[])=>void;secondFlavorSize?:string;secondFlavorTotal?:number;maxQuantity:number}){
  const config=readCustomConfig(product.custom_config_json)!;
  const [open,setOpen]=useState(false),[ids,setIds]=useState<string[]>([]),[note,setNote]=useState(''),[quantityInput,setQuantityInput]=useState('1'),[flavorMode,setFlavorMode]=useState<'single'|'half-and-half'>('single');
  const original=Number(product.price_cents);
@@ -89,7 +89,7 @@ export function CustomProductCard({product,img,onAdd,onChooseSecondFlavor,pendin
  const includedGroups=config.groups.filter(g=>g.kind==='included');
  const includedNames=includedGroups.flatMap(g=>g.options.filter(o=>o.active).map(o=>o.name));
  const quantity=Number(quantityInput);
- const quantityValid=isValidCustomQuantityInput(quantityInput);
+ const quantityValid=isValidCustomQuantityInput(quantityInput)&&quantity<=maxQuantity;
  let valid=false,unitTotal=0;
  try{
   const selection=resolveCustomSelection(config,{optionIds:ids,note,flavorMode:flavorMode||undefined,firstFlavorName:halfAndHalf?product.name:undefined});
@@ -125,7 +125,8 @@ export function CustomProductCard({product,img,onAdd,onChooseSecondFlavor,pendin
       {flavorMode==='half-and-half'&&<p className="custom-half-hint">Ao continuar, escolha o segundo sabor e os ingredientes que deseja retirar. Os adicionais e a borda valem para a pizza inteira.</p>}
      </section>}
     </div>
-    <footer className="fixed-price-footer custom-product-footer"><input aria-label="Quantidade" type="number" inputMode="numeric" min={1} max={99} step={1} value={quantityInput} onChange={e=>setQuantityInput(e.target.value)} onBlur={()=>{if(quantityInput==='')setQuantityInput('1');}}/><button type="button" className="btn btn-primary" disabled={!valid||!quantityValid} onClick={()=>{if(!quantityValid||!valid)return;const choice={optionIds:ids,note,flavorMode:flavorMode||undefined,firstFlavorName:halfAndHalf?product.name:undefined};if(flavorMode==='half-and-half')onChooseSecondFlavor?.(choice,quantity);else onAdd(choice,quantity);setOpen(false);}}>{halfAndHalf&&flavorMode==='half-and-half'?'Escolher segundo sabor':'Adicionar · '+(quantityValid?formatBRL(unitTotal*quantity):'—')}</button></footer>
+    {quantity>=maxQuantity&&<small className="quantity-help" role="status">Quantidade máxima disponível em estoque atingida.</small>}
+    <footer className="fixed-price-footer custom-product-footer"><input aria-label="Quantidade" type="number" inputMode="numeric" min={1} max={Math.min(99,maxQuantity)} step={1} value={quantityInput} disabled={maxQuantity===0} onChange={e=>setQuantityInput(e.target.value!==''&&Number(e.target.value)>Math.min(99,maxQuantity)?String(Math.min(99,maxQuantity)):e.target.value)} onBlur={()=>{if(quantityInput==='')setQuantityInput('1');}}/><button type="button" className="btn btn-primary" disabled={!valid||!quantityValid} onClick={()=>{if(!quantityValid||!valid)return;const choice={optionIds:ids,note,flavorMode:flavorMode||undefined,firstFlavorName:halfAndHalf?product.name:undefined};if(flavorMode==='half-and-half')onChooseSecondFlavor?.(choice,quantity);else onAdd(choice,quantity);setOpen(false);}}>{halfAndHalf&&flavorMode==='half-and-half'?'Escolher segundo sabor':'Adicionar · '+(quantityValid?formatBRL(unitTotal*quantity):'—')}</button></footer>
    </div></div>,document.body)}
  </article>;
 }

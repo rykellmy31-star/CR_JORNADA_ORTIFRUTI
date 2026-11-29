@@ -31,7 +31,7 @@ publicStoreRoutes.get('/:slug', async (c) => {
     FROM tenants WHERE slug = ? AND status = 'active'`).bind(c.req.param('slug')).first<Record<string, any>>();
   if (!tenant) return c.json({ error: 'Loja não encontrada ou temporariamente indisponível.' }, 404);
   const { results: categories } = await db.prepare(`SELECT id, name, slug, icon, sort_order FROM categories WHERE tenant_id = ? AND is_active = 1 ORDER BY sort_order, name`).bind(tenant.id).all();
-  const { results: products } = await db.prepare(`SELECT p.id, p.category_id, p.name, p.description, p.image_url, p.sale_mode, p.fixed_options_enabled, p.custom_config_json, p.unit_label, p.pricing_unit_grams, p.min_qty, p.step_qty, p.preset_quantities_json, p.price_cents, p.promo_price_cents, p.unit_price_cents, p.unit_weight_grams, p.is_featured, lib.source_page_url AS photo_source_url, lib.license_name AS photo_license, lib.author AS photo_author,
+  const { results: products } = await db.prepare(`SELECT p.id, p.category_id, p.name, p.description, p.image_url, p.sale_mode, p.fixed_options_enabled, p.custom_config_json, p.unit_label, p.pricing_unit_grams, p.min_qty, p.step_qty, p.preset_quantities_json, p.price_cents, p.promo_price_cents, p.unit_price_cents, p.unit_weight_grams, p.is_featured, CASE WHEN p.stock_pool_id IS NOT NULL THEN 'pool:'||p.stock_pool_id ELSE 'product:'||p.id END AS stock_key, CASE WHEN p.stock_pool_id IS NOT NULL THEN MAX(0,sp.physical_qty-sp.reserved_qty) ELSE MAX(0,p.physical_qty-p.reserved_qty) END AS stock_available, CASE WHEN p.stock_pool_id IS NOT NULL THEN p.pool_deduction_qty ELSE 1 END AS stock_cost, lib.source_page_url AS photo_source_url, lib.license_name AS photo_license, lib.author AS photo_author,
     CASE WHEN p.sale_mode='weight' AND p.unit_price_cents IS NOT NULL AND p.unit_weight_grams IS NOT NULL
       AND (CASE WHEN p.stock_pool_id IS NOT NULL THEN (sp.physical_qty-sp.reserved_qty) ELSE (p.physical_qty-p.reserved_qty) END)>=p.unit_weight_grams
       THEN 1 ELSE 0 END AS unit_available,
@@ -53,6 +53,9 @@ publicStoreRoutes.get('/:slug', async (c) => {
    }
   }
   const variantsResult = await db.prepare(`SELECT v.id, v.product_id, v.name, v.sku, v.price_cents, v.promo_price_cents, v.sort_order,
+    CASE WHEN v.stock_pool_id IS NOT NULL THEN 'pool:'||v.stock_pool_id ELSE 'variant:'||v.id END AS stock_key,
+    CASE WHEN v.stock_pool_id IS NOT NULL THEN MAX(0,sp.physical_qty-sp.reserved_qty) ELSE MAX(0,v.physical_qty-v.reserved_qty) END AS stock_available,
+    CASE WHEN v.stock_pool_id IS NOT NULL THEN v.pool_deduction_qty ELSE 1 END AS stock_cost,
     CASE WHEN v.stock_pool_id IS NOT NULL THEN (sp.physical_qty - sp.reserved_qty) >= v.pool_deduction_qty ELSE (v.physical_qty - v.reserved_qty) > 0 END AS available
     FROM product_variants v LEFT JOIN stock_pools sp ON sp.id = v.stock_pool_id
     WHERE v.tenant_id = ? AND v.is_active = 1 ORDER BY v.sort_order, v.name`).bind(tenant.id).all<Record<string, any>>();

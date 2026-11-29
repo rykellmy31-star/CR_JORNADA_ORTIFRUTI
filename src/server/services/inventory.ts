@@ -107,7 +107,7 @@ export async function validateAndPrepareOrderLines(
   let subtotalCents = 0;
 
   for (const rawItem of items) {
-    if (!Number.isInteger(rawItem.quantity) || rawItem.quantity <= 0) {
+    if (!Number.isSafeInteger(rawItem.quantity) || rawItem.quantity <= 0) {
       throw new Error('Quantidade inválida informada para um dos itens do pedido.');
     }
 
@@ -192,6 +192,7 @@ export async function validateAndPrepareOrderLines(
         deductedQty = rawItem.quantity * variant.pool_deduction_qty;
       }
 
+      if(!Number.isSafeInteger(deductedQty)||deductedQty<=0||!Number.isSafeInteger(lineTotal))throw new Error('Quantidade não suportada para esta forma de venda.');
       lines.push({
         id: generateId(),
         product_id: product.id,
@@ -274,6 +275,7 @@ export async function validateAndPrepareOrderLines(
         deductedQty *= product.pool_deduction_qty;
       }
 
+      if(!Number.isSafeInteger(deductedQty)||deductedQty<=0||!Number.isSafeInteger(lineTotal))throw new Error('Quantidade não suportada para esta forma de venda.');
       lines.push({
         id: generateId(),
         product_id: product.id,
@@ -301,6 +303,7 @@ export async function validateAndPrepareOrderLines(
     }
   }
 
+  if(!Number.isSafeInteger(subtotalCents))throw new Error('Valor do pedido não suportado.');
   return { lines, subtotalCents };
 }
 
@@ -340,6 +343,7 @@ export function buildAtomicStockReservationSteps(
     const existing = aggregated.get(key);
     if (existing) {
       existing.total_deducted_qty += line.stock_deducted_qty;
+      if(!Number.isSafeInteger(existing.total_deducted_qty))throw new Error('Quantidade total não suportada.');
     } else {
       aggregated.set(key, {
         target_type: line.target_type,
