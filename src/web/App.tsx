@@ -6,7 +6,7 @@ import {SuggestionSettings,CheckoutSuggestionModal} from './CheckoutSuggestions'
 import {createPortal,flushSync} from 'react-dom';
 import {Apple,ArrowLeft,ArrowRight,BarChart3,Box,Check,ChevronDown,Clock,DoorOpen,Eye,EyeOff,Leaf,LogOut,Menu,MessageCircle,Package,Plus,RefreshCw,Search,Settings,ShoppingBasket,ShoppingCart,Store,Truck,Users,Trash2,X,LayoutDashboard,Tags,History,ClipboardList,ShieldCheck,Send,Image as ImageIcon,Phone,MapPin,Printer} from 'lucide-react';
 import {calculateDeliveryFeeCents,calculateCardFeeCents,calculateLineTotalCents,formatBRL,formatWeightGrams,formatQuantityDisplay,parseBRLToCents,getDiscountPercent,ORDER_STATUS_LABELS,PAYMENT_METHOD_LABELS} from '../shared/pricing';
-import {countCartItems,removeCartSelection,unitQuantityRules,changeUnitQuantity,isValidUnitQuantity} from '../shared/cart';
+import {countCartItems,removeCartSelection,unitQuantityRules,changeUnitQuantity,isValidUnitQuantity,stockQuantityLimit,STOCK_LIMIT_MESSAGE} from '../shared/cart';
 import {vanityStoreSlug,storeHomeUrl,hortifrutiHomeRoute,HORTIFRUTI_ADMIN_URL} from '../shared/store-domain';
 import {prepareBrandImage,IMAGE_ACCEPT} from './image-upload';
 import CarouselManager from './CarouselManager';
@@ -252,15 +252,19 @@ function Storefront({slugOverride}:{slugOverride?:string}={}){const slug=slugOve
  const subtotal=cart.reduce((sum,line)=>sum+cartLineTotal(line),0);
  const cartItemCount=countCartItems(cart);
  useEffect(()=>{if(cart.length===0){setSuggestionSeen(false);setCheckoutSuggestions(null);}},[cart.length]);
- const beginCheckout=()=>{if(!store?.is_open||!cart.length)return;setMobileCart(false);const options=suggestionSeen?[]:suggestedProducts(readSuggestionConfig(store.checkout_suggestions_json,categories),categories,products,cart);if(options.length){setSuggestionSeen(true);setCheckoutSuggestions(options);}else setCheckout(true);};
+ const beginCheckout=()=>{if(!store?.is_open||!cart.length)return;setMobileCart(false);const options=suggestionSeen?[]:suggestedProducts(readSuggestionConfig(store.checkout_suggestions_json,categories),categories,products,cart).filter(p=>unitQuantityRules(p).minimum===1&&stockQuantityLimit(cart,{product:p,purchaseMode:'unit',quantity:1})>=1);if(options.length){setSuggestionSeen(true);setCheckoutSuggestions(options);}else setCheckout(true);};
  const continueCheckout=()=>{setCheckoutSuggestions(null);if(store?.is_open&&cart.length)setCheckout(true);};
  const setLine=(product:any,variant:any,purchaseMode:PurchaseMode,quantity:number,customization?:CustomSelection)=>setCart(old=>{
    const targetKey=cartLineKey({product,variant,purchaseMode,quantity:1,customization});
    const next=old.filter(x=>cartLineKey(x)!==targetKey);
-   if(Number.isSafeInteger(quantity)&&quantity>0)next.push({product,variant,purchaseMode,quantity,customization});
-   return next;
+   if(quantity===0||quantity<0)return next;
+   const line={product,variant,purchaseMode,quantity,customization};
+   if(!Number.isSafeInteger(quantity)||quantity>stockQuantityLimit(next,line))return old;
+   return [...next,line];
  });
  const getLine=(product:any,variant:any,purchaseMode:PurchaseMode)=>cart.find(x=>cartLineKey(x)===cartLineKey({product,variant,purchaseMode,quantity:1}))?.quantity||0;
+ const addCustomLine=(line:CartLine)=>setCart(old=>{const key=cartLineKey(line);const existing=old.find(x=>cartLineKey(x)===key);const next=old.filter(x=>cartLineKey(x)!==key);const quantity=line.quantity+(existing?.quantity||0);return Number.isSafeInteger(quantity)&&quantity>0&&quantity<=stockQuantityLimit(next,line)?[...next,{...line,quantity}]:old;});
+ const remainingStock=(product:any,variant:any,purchaseMode:PurchaseMode)=>stockQuantityLimit(cart,{product,variant,purchaseMode,quantity:0});
  const removeLine=(line:CartLine)=>setCart(old=>removeCartSelection(old,line));
  const startHalfAndHalf=(product:any,choice:CustomSelection,quantity:number)=>{setPendingHalfAndHalf({product,choice,quantity});setCat('all');setSearch('');window.scrollTo({top:0,behavior:'smooth'});};
  const finishHalfAndHalf=(secondProduct:any,removalIds:string[])=>{
@@ -270,7 +274,8 @@ function Storefront({slugOverride}:{slugOverride?:string}={}){const slug=slugOve
   try{choice=completePizzaPair(first,pendingHalfAndHalf.choice,secondProduct,removalIds);}
   catch(e:any){window.alert(e.message);return;}
   const line:CartLine={product:first,purchaseMode:'unit',quantity:pendingHalfAndHalf.quantity,customization:choice};
-  setCart(old=>{const key=cartLineKey(line);const existing=old.find(x=>cartLineKey(x)===key);return [...old.filter(x=>cartLineKey(x)!==key),{...line,quantity:line.quantity+(existing?.quantity||0)}];});
+  if(line.quantity>remainingStock(first,null,'unit')){window.alert(STOCK_LIMIT_MESSAGE);return;}
+  addCustomLine(line);
   setPendingHalfAndHalf(null);
  };
  if(loading)return <div className="loading"><span className="spinner"/>Carregando a loja…</div>;if(error||!store)return <div className="center-page"><h2>Não foi possível carregar esta loja</h2><p>{error}</p><button type="button" className="btn btn-primary" onClick={()=>window.location.reload()}>Tentar novamente</button></div>;
@@ -286,13 +291,13 @@ function Storefront({slugOverride}:{slugOverride?:string}={}){const slug=slugOve
  </div>
  <button type="button" className="category-nav-arrow" aria-label="Ver próximas categorias"
    disabled={!canScrollCategoriesForward} onClick={()=>moveCategories(1)}><ArrowRight size={18}/></button>
-</div>{pendingHalfAndHalf&&<div className="custom-half-pending"><b>Escolha o segundo sabor da sua pizza</b><span>Primeiro sabor: {pendingHalfAndHalf.choice.optionIds.map((id:string)=>readCustomConfig(pendingHalfAndHalf.product.custom_config_json)?.groups.find(g=>g.selectionMode==='half-and-half')?.options.find(o=>o.id===id)?.name).filter(Boolean).join(', ')||pendingHalfAndHalf.product.name}</span><button type="button" className="btn btn-outline" onClick={()=>setPendingHalfAndHalf(null)}>Cancelar meio a meio</button></div>}{visibleProducts.length===0?<div className="empty-state"><Search size={28}/><b>Nenhum produto encontrado</b><p>Tente outra busca ou categoria.</p></div>:<div className="product-grid">{visibleProducts.map((p:any)=>p.custom_config_json?<CustomProductCard key={p.id} product={p} img={img} pendingSecondFlavor={!!pendingHalfAndHalf} secondFlavorSize={pendingHalfAndHalf?pizzaPairSize(pendingHalfAndHalf.product,pendingHalfAndHalf.choice,p)?.name:undefined} secondFlavorTotal={pendingHalfAndHalf?cartLineTotal({product:pendingHalfAndHalf.product,purchaseMode:'unit',quantity:pendingHalfAndHalf.quantity,customization:completePizzaPair(pendingHalfAndHalf.product,pendingHalfAndHalf.choice,p,[])}):undefined} onPickSecondFlavor={removals=>finishHalfAndHalf(p,removals)} onChooseSecondFlavor={(choice,qty)=>startHalfAndHalf(p,choice,qty)} onAdd={(choice,qty)=>setCart(old=>{const line:CartLine={product:p,purchaseMode:'unit',quantity:qty,customization:choice};const key=cartLineKey(line);const existing=old.find(x=>cartLineKey(x)===key);return [...old.filter(x=>cartLineKey(x)!==key),{...line,quantity:qty+(existing?.quantity||0)}];})}/>:p.fixed_options_enabled
- ?<FixedPriceProductCard key={p.id} p={p} getLine={getLine} setLine={setLine} img={img} money={money}/>
- :<ProductCard key={p.id} p={p} getLine={getLine} setLine={setLine}/>)}</div>}</section><aside className="cart-panel"><CartSummary cart={cart} subtotal={subtotal} store={store} onQty={setLine} onRemove={removeLine} onCheckout={beginCheckout}/></aside></div></main><footer className="store-footer"><div><b>{store.name}</b><span>{store.address_text}</span><span>{store.business_hours}</span></div><div><a href={store.instagram_url} target="_blank">Instagram</a><a href={`https://wa.me/${(store.whatsapp_public||'').replace(/\D/g,'')}`} target="_blank">WhatsApp</a></div></footer>
+</div>{pendingHalfAndHalf&&<div className="custom-half-pending"><b>Escolha o segundo sabor da sua pizza</b><span>Primeiro sabor: {pendingHalfAndHalf.choice.optionIds.map((id:string)=>readCustomConfig(pendingHalfAndHalf.product.custom_config_json)?.groups.find(g=>g.selectionMode==='half-and-half')?.options.find(o=>o.id===id)?.name).filter(Boolean).join(', ')||pendingHalfAndHalf.product.name}</span><button type="button" className="btn btn-outline" onClick={()=>setPendingHalfAndHalf(null)}>Cancelar meio a meio</button></div>}{visibleProducts.length===0?<div className="empty-state"><Search size={28}/><b>Nenhum produto encontrado</b><p>Tente outra busca ou categoria.</p></div>:<div className="product-grid">{visibleProducts.map((p:any)=>p.custom_config_json?<CustomProductCard key={p.id} product={p} img={img} pendingSecondFlavor={!!pendingHalfAndHalf} secondFlavorSize={pendingHalfAndHalf?pizzaPairSize(pendingHalfAndHalf.product,pendingHalfAndHalf.choice,p)?.name:undefined} secondFlavorTotal={pendingHalfAndHalf?cartLineTotal({product:pendingHalfAndHalf.product,purchaseMode:'unit',quantity:pendingHalfAndHalf.quantity,customization:completePizzaPair(pendingHalfAndHalf.product,pendingHalfAndHalf.choice,p,[])}):undefined} onPickSecondFlavor={removals=>finishHalfAndHalf(p,removals)} onChooseSecondFlavor={(choice,qty)=>startHalfAndHalf(p,choice,qty)} maxQuantity={remainingStock(p,null,'unit')} onAdd={(choice,qty)=>addCustomLine({product:p,purchaseMode:'unit',quantity:qty,customization:choice})}/>:p.fixed_options_enabled
+ ?<FixedPriceProductCard key={p.id} p={p} getLine={getLine} setLine={setLine} img={img} money={money} remainingStock={remainingStock}/>
+ :<ProductCard key={p.id} p={p} getLine={getLine} setLine={setLine} remainingStock={remainingStock}/>)}</div>}</section><aside className="cart-panel"><CartSummary cart={cart} subtotal={subtotal} store={store} onQty={setLine} onRemove={removeLine} onCheckout={beginCheckout}/></aside></div></main><footer className="store-footer"><div><b>{store.name}</b><span>{store.address_text}</span><span>{store.business_hours}</span></div><div><a href={store.instagram_url} target="_blank">Instagram</a><a href={`https://wa.me/${(store.whatsapp_public||'').replace(/\D/g,'')}`} target="_blank">WhatsApp</a></div></footer>
  {cartItemCount>0&&!mobileCart&&!checkout&&!checkoutSuggestions&&!placed&&!showSignup&&<MobileBagBar count={cartItemCount} subtotal={subtotal} onOpen={()=>setMobileCart(true)}/>}
  {showSignup&&<SignupPopup slug={slug} store={store} onDone={()=>closeSignup(true)} onClose={()=>closeSignup(false)}/>}
  {mobileCart&&<div className="modal-backdrop" onClick={()=>setMobileCart(false)}><div className="mobile-cart-drawer" onClick={e=>e.stopPropagation()}><button className="icon-btn drawer-close" onClick={()=>setMobileCart(false)}><X/></button><CartSummary cart={cart} subtotal={subtotal} store={store} onQty={setLine} onRemove={removeLine} onCheckout={beginCheckout}/></div></div>}
- {checkoutSuggestions&&<CheckoutSuggestionModal products={checkoutSuggestions} cart={cart} categoryName={categories.find((c:any)=>c.id===readSuggestionConfig(store.checkout_suggestions_json,categories).suggestedCategoryId)?.name||''} img={img} money={money} price={p=>cartLinePrice({product:p,purchaseMode:'unit',quantity:1})} onAdd={p=>setCart(old=>old.some(l=>l.product.id===p.id)?old:[...old,{product:p,purchaseMode:'unit',quantity:1}])} onContinue={continueCheckout}/>}
+ {checkoutSuggestions&&<CheckoutSuggestionModal products={checkoutSuggestions} cart={cart} categoryName={categories.find((c:any)=>c.id===readSuggestionConfig(store.checkout_suggestions_json,categories).suggestedCategoryId)?.name||''} img={img} money={money} price={p=>cartLinePrice({product:p,purchaseMode:'unit',quantity:1})} onAdd={p=>setCart(old=>old.some(l=>l.product.id===p.id)||stockQuantityLimit(old,{product:p,purchaseMode:'unit',quantity:1})<1?old:[...old,{product:p,purchaseMode:'unit',quantity:1}])} onContinue={continueCheckout}/>}
  {checkout&&<CheckoutModal store={store} neighborhoods={neighborhoods} cart={cart} subtotal={subtotal} slug={slug} onClose={()=>setCheckout(false)} onSuccess={(o:any)=>{setPlaced(o);setCheckout(false);setCart([]);}}/>}{placed&&<div className="modal-backdrop"><div className="success-modal"><div className="success-icon"><Check size={36}/></div><span className="eyebrow">PEDIDO CONFIRMADO</span><h2>Está quase na sua porta!</h2><p>Seu pedido <b>#{placed.number}</b> foi recebido pela loja.</p><div className="success-total">Total a pagar na entrega <b>{money(placed.totalCents)}</b></div><Link className="btn btn-primary btn-block" to={`/pedido/${slug}/${placed.number}`} onClick={()=>setPlaced(null)}>Acompanhar pedido <ArrowRight size={17}/></Link><button className="btn btn-ghost btn-block" onClick={()=>{setPlaced(null);navigate(`/loja/${slug}`);}}>Voltar para início</button></div></div>}
  </div>;
 }
@@ -350,7 +355,7 @@ function SignupPopup({slug,store,onClose,onDone}:any){
  </div>;
 }
 
-function ProductCard({p,getLine,setLine}:any){
+function ProductCard({p,getLine,setLine,remainingStock}:any){
  const dual=productIsDual(p);
  const [variant,setVariant]=useState<any>(p.variants?.[0]);
  const [purchaseMode,setPurchaseMode]=useState<'weight'|'unit'>(p.sale_mode==='unit'?'unit':'weight');
@@ -367,16 +372,18 @@ function ProductCard({p,getLine,setLine}:any){
  const weightStep=Math.max(1,Number(p.step_qty)||50);
  const weightMin=Math.max(1,Number(p.min_qty)||100);
  const isWeight=mode==='weight';
+ const maximum=remainingStock(p,current,mode);
  const quantityText=isWeight?weightInput:unitInput;
  const quantity=Number(quantityText);
- const validQuantity=quantityText.trim()!==''&&/^\d+$/.test(quantityText.trim())&&Number.isSafeInteger(quantity)&&quantity>0&&
+ const validQuantity=quantityText.trim()!==''&&/^\d+$/.test(quantityText.trim())&&Number.isSafeInteger(quantity)&&quantity>0&&quantity<=maximum&&
    (isWeight?quantity>=weightMin&&quantity%weightStep===0:isValidUnitQuantity(quantity,unitRules));
  // Evita calcular o preço com quantidade vazia ou inválida enquanto o usuário ainda está digitando.
  const total=validQuantity?calculateLineTotalCents(price,quantity,mode,p.pricing_unit_grams||1000):null;
  const unitDisabled=dual&&p.unit_available===0;
  const changeBy=(delta:number)=>{
-   if(isWeight)setWeightInput(String(Math.max(weightMin,(Number.isSafeInteger(quantity)?quantity:0)+delta*weightStep)));
-   else setUnitInput(String(changeUnitQuantity(quantity,delta,unitRules)));
+   if(maximum<=0)return;
+   if(isWeight)setWeightInput(String(Math.min(maximum,Math.max(weightMin,(Number.isSafeInteger(quantity)?quantity:0)+delta*weightStep))));
+   else setUnitInput(String(Math.min(maximum,changeUnitQuantity(quantity,delta,unitRules))));
  };
  const restoreEmpty=()=>{
    if(isWeight&&weightInput.trim()==='')setWeightInput(String(weightMin));
@@ -410,15 +417,16 @@ function ProductCard({p,getLine,setLine}:any){
       <input
         aria-label={isWeight?'Quantidade em gramas':'Quantidade de unidades'}
         type="number" inputMode="numeric"
-        min={isWeight?weightMin:unitRules.minimum} step={isWeight?weightStep:unitRules.step}
+        min={isWeight?weightMin:unitRules.minimum} max={maximum} step={isWeight?weightStep:unitRules.step} disabled={maximum===0}
         value={quantityText}
-        onChange={e=>isWeight?setWeightInput(e.target.value):setUnitInput(e.target.value)}
+        onChange={e=>{const v=e.target.value;const bounded=v!==''&&Number(v)>maximum?String(maximum):v;isWeight?setWeightInput(bounded):setUnitInput(bounded);}}
         onBlur={restoreEmpty}
       />
       <span>{isWeight?'g':'un'}</span>
-      <button type="button" aria-label="Aumentar quantidade" onClick={()=>changeBy(1)}>+</button>
+      <button type="button" aria-label="Aumentar quantidade" disabled={maximum===0||quantity+(isWeight?weightStep:unitRules.step)>maximum} onClick={()=>changeBy(1)}>+</button>
     </div>
-    {!validQuantity&&<small className="quantity-help" role="status">{quantityText.trim()===''?'Digite a quantidade desejada.':isWeight?`Informe pelo menos ${weightMin} g, em incrementos de ${weightStep} g.`:`Informe pelo menos ${unitRules.minimum} un, em incrementos de ${unitRules.step} un.`}</small>}
+    {(maximum===0||quantity>=maximum)&&<small className="quantity-help" role="status">{STOCK_LIMIT_MESSAGE}</small>}
+    {!validQuantity&&maximum>0&&quantity<maximum&&<small className="quantity-help" role="status">{quantityText.trim()===''?'Digite a quantidade desejada.':isWeight?`Informe pelo menos ${weightMin} g, em incrementos de ${weightStep} g.`:`Informe pelo menos ${unitRules.minimum} un, em incrementos de ${unitRules.step} un.`}</small>}
     <button className="add-btn" type="button" disabled={!validQuantity||(mode==='unit'&&unitDisabled)}
       onClick={()=>{if(validQuantity)setLine(p,current,mode,getLine(p,current,mode)+quantity);}}>
       <Plus size={16}/> Adicionar
@@ -440,14 +448,16 @@ function CartSummary({cart,subtotal,store,onQty,onRemove,onCheckout}:any){
     const step=line.purchaseMode==='weight'?Number(line.product.step_qty||50):unitRules.step;
     const minimum=line.purchaseMode==='weight'?Number(line.product.min_qty||100):unitRules.minimum;
     const decreased=line.quantity-step;
+    const canIncrease=stockQuantityLimit(cart.filter((other:CartLine)=>other!==line),line)>=line.quantity+step;
     const display=line.purchaseMode==='variants'?line.variant?.name:line.purchaseMode==='weight'?'Compra por kg':'Compra por unidade';
     const label= formatQuantityDisplay(line.quantity,line.purchaseMode,line.purchaseMode==='weight'?'kg':'un',line.variant?.name);
     return <div className="cart-line" key={cartLineKey(line)}><img src={img(line.product.image_url)}/><div className="cart-line-meta"><b>{line.product.name}</b><small>{display} · {label}</small>{line.customization&&<small className="customization-details">{resolveCustomSelection(readCustomConfig(line.product.custom_config_json)!,line.customization).details}</small>}<strong>{money(cartLineTotal(line))}</strong>
+      {!canIncrease&&<small className="quantity-help" role="status">{STOCK_LIMIT_MESSAGE}</small>}
       <button type="button" className="cart-line-remove" aria-label={`Remover ${line.product.name} do carrinho`}
         onClick={()=>onRemove(line)}><Trash2 size={13} aria-hidden="true"/> Remover</button>
     </div><div className="cart-line-qty">
       <button type="button" onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.purchaseMode==='unit'&&decreased<minimum?0:decreased,line.customization)}>−</button><span>{label}</span>
-      <button type="button" onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.quantity+step,line.customization)}>+</button>
+      <button type="button" aria-label="Aumentar quantidade no carrinho" disabled={!canIncrease} title={!canIncrease?STOCK_LIMIT_MESSAGE:undefined} onClick={()=>onQty(line.product,line.variant,line.purchaseMode,line.quantity+step,line.customization)}>+</button>
     </div></div>
   })}</div>
   <div className="delivery-select"><label>Bairro de entrega</label><select value={neighborhood} onChange={e=>setNeighborhood(e.target.value)}><option value="">Selecione seu bairro</option>{neighborhoods.map((n:any)=><option key={n.name} value={n.name}>{n.name}</option>)}</select></div>

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {countCartItems,removeCartSelection,unitQuantityRules,isValidUnitQuantity,changeUnitQuantity} from '../src/shared/cart';
+import {countCartItems,removeCartSelection,unitQuantityRules,isValidUnitQuantity,changeUnitQuantity,stockQuantityLimit} from '../src/shared/cart';
 
 describe('contagem de itens na cesta por produto diferente',()=>{
  it('conta quatro produtos, sem somar gramas nem unidades',()=>{
@@ -70,5 +70,30 @@ describe('quantidade de produtos por unidade',()=>{
   expect(unitQuantityRules({sale_mode:'unit',min_qty:3,step_qty:2})).toEqual({minimum:4,step:2});
   expect(unitQuantityRules({sale_mode:'weight',min_qty:100,step_qty:50})).toEqual({minimum:1,step:1});
   expect(unitQuantityRules({sale_mode:'variants',min_qty:10,step_qty:10})).toEqual({minimum:1,step:1});
+ });
+});
+
+
+describe('limites de estoque na cesta',()=>{
+ it('limita dez chocolates, desconta as unidades já adicionadas e falha sem dados de estoque',()=>{
+  const product={id:'choc',sale_mode:'unit',min_qty:1,step_qty:1,stock_key:'product:choc',stock_available:10,stock_cost:1};
+  const line={product,purchaseMode:'unit',quantity:1};
+  expect(stockQuantityLimit([],line)).toBe(10);
+  expect(stockQuantityLimit([{...line,quantity:7}],line)).toBe(3);
+  expect(stockQuantityLimit([{...line,quantity:10}],line)).toBe(0);
+  expect(stockQuantityLimit([],{...line,product:{id:'unknown'}})).toBe(0);
+ });
+ it('compartilha estoque entre kg e unidades e arredonda pelo incremento',()=>{
+  const product={id:'dual',sale_mode:'weight',min_qty:100,step_qty:50,unit_weight_grams:160,stock_key:'product:dual',stock_available:1000,stock_cost:1};
+  const weight={product,purchaseMode:'weight',quantity:500};
+  const unit={product,purchaseMode:'unit',quantity:2};
+  expect(stockQuantityLimit([weight],unit)).toBe(3);
+  expect(stockQuantityLimit([unit],weight)).toBe(650);
+ });
+ it('desconta embalagens de um mesmo pool e personalizações do mesmo produto',()=>{
+  const a={product:{id:'a',sale_mode:'variants'},variant:{stock_key:'pool:p',stock_available:30,stock_cost:12},purchaseMode:'variants',quantity:2};
+  const b={product:{id:'b',sale_mode:'variants'},variant:{stock_key:'pool:p',stock_available:30,stock_cost:6},purchaseMode:'variants',quantity:1};
+  expect(stockQuantityLimit([a],b)).toBe(1);
+  expect(stockQuantityLimit([a,b],b)).toBe(0);
  });
 });

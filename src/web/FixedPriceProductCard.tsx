@@ -7,16 +7,17 @@ type FixedProduct={id:string;name:string;description?:string|null;image_url?:str
 const cost=(v:Variant)=>v.promo_price_cents!=null&&v.promo_price_cents>=0&&v.promo_price_cents<v.price_cents?v.promo_price_cents:v.price_cents;
 
 /** Escolha obrigatória da quantidade de preço fechado, sem alterar as embalagens antigas. */
-export default function FixedPriceProductCard({p,getLine,setLine,img,money}:{
+export default function FixedPriceProductCard({p,getLine,setLine,img,money,remainingStock}:{
  p:FixedProduct;getLine:(product:any,variant:any,mode:'variants')=>number;
  setLine:(product:any,variant:any,mode:'variants',quantity:number)=>void;
- img:(url?:string)=>string;money:(value:number)=>string;
+ img:(url?:string)=>string;money:(value:number)=>string;remainingStock:(p:any,v:any,mode:'variants')=>number;
 }){
  const [open,setOpen]=useState(false);
  const [selectedId,setSelectedId]=useState('');
  const [quantity,setQuantity]=useState(1);
  const options=useMemo(()=>p.variants||[],[p.variants]);
  const selected=options.find(v=>v.id===selectedId)||null;
+ const maximum=selected?remainingStock(p,selected,'variants'):0;
  const minimum=options.length?Math.min(...options.map(cost)):0;
 
  useEffect(()=>{
@@ -30,7 +31,7 @@ export default function FixedPriceProductCard({p,getLine,setLine,img,money}:{
  const openOptions=()=>setOpen(true);
  const close=()=>{setOpen(false);setSelectedId('');setQuantity(1);};
  const add=()=>{
-  if(!selected)return;
+  if(!selected||quantity>maximum)return;
   setLine(p,selected,'variants',getLine(p,selected,'variants')+quantity);
   close();
  };
@@ -69,18 +70,19 @@ export default function FixedPriceProductCard({p,getLine,setLine,img,money}:{
       {options.map((option:Variant)=><label key={option.id} className={'fixed-price-option '+(selectedId===option.id?'selected':'')}>
        <span><b>{option.name}</b><strong>{money(cost(option))}</strong></span>
        <input type="radio" name={'fixed-option-'+p.id}
-        value={option.id} checked={selectedId===option.id} onChange={()=>setSelectedId(option.id)}/>
+        value={option.id} checked={selectedId===option.id} disabled={remainingStock(p,option,'variants')===0} onChange={()=>{setSelectedId(option.id);setQuantity(1);}}/>
        <span className="fixed-price-radio"><Check size={13}/></span>
       </label>)}
      </div>
     </div>
+    {selected&&quantity>=maximum&&<small className="quantity-help" role="status">Quantidade máxima disponível em estoque atingida.</small>}
     <div className="fixed-price-footer">
      <div className="fixed-price-stepper">
       <button type="button" aria-label="Diminuir quantidade" disabled={quantity<=1} onClick={()=>setQuantity(v=>Math.max(1,v-1))}><Minus size={16}/></button>
       <span>{quantity}</span>
-      <button type="button" aria-label="Aumentar quantidade" disabled={quantity>=99} onClick={()=>setQuantity(v=>Math.min(99,v+1))}><Plus size={16}/></button>
+      <button type="button" aria-label="Aumentar quantidade" disabled={quantity>=maximum} onClick={()=>setQuantity(v=>Math.min(maximum,v+1))}><Plus size={16}/></button>
      </div>
-     <button type="button" className="fixed-price-add" disabled={!selected}
+     <button type="button" className="fixed-price-add" disabled={!selected||quantity>maximum}
       onClick={add}>Adicionar <span>{money(selected?cost(selected)*quantity:0)}</span></button>
     </div>
    </section>
