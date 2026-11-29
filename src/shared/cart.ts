@@ -57,7 +57,7 @@ function stockBucket(line:StockLine){
 export function stockQuantityLimit(cart:readonly StockLine[],line:StockLine){
  const target=stockBucket(line);if(!target)return 0;
  let remaining=target.available;
- for(const item of cart){const bucket=stockBucket(item);if(bucket?.key===target.key){const used=bucket.cost*item.quantity;if(!Number.isSafeInteger(used)||used<0)return 0;remaining-=used;}}
+ for(const item of cart){const bucket=stockBucket(item);if(bucket&&bucket.key===target.key){const used=bucket.cost*item.quantity;if(!Number.isSafeInteger(used)||used<0)return 0;remaining-=used;}}
  const step=line.purchaseMode==='weight'?Math.max(1,Number(line.product.step_qty)||50):unitQuantityRules(line.product).step;
  const minimum=line.purchaseMode==='weight'?Math.max(1,Number(line.product.min_qty)||100):unitQuantityRules(line.product).minimum;
  const max=Math.max(0,Math.floor(remaining/target.cost/step)*step);

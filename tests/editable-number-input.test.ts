@@ -28,7 +28,7 @@ describe('edição livre de valores, quantidade e unidades',()=>{
  it('mantém produto personalizável com quantidade digitável em vez de forçar zero ou um',()=>{
   const config=customConfigSchema.parse(newCustomConfig());
   const product={id:'lanche',name:'X-tudo',price_cents:2200,promo_price_cents:null,custom_config_json:JSON.stringify(config)};
-  const html=renderToStaticMarkup(createElement(CustomProductCard,{product,img:(s?:string)=>s||'',onAdd:()=>{}}));
+  const html=renderToStaticMarkup(createElement(CustomProductCard,{product,img:(s?:string)=>s||'',onAdd:()=>{},maxQuantity:10}));
   expect(html).toContain('Montar e adicionar');
  });
 });
