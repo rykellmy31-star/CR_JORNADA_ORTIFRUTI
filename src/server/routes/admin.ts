@@ -426,6 +426,15 @@ adminRoutes.patch('/products/:id',async(c)=>{
   if(b.categoryId&&!await tenantOwnsCategory(db,tid,b.categoryId))return c.json({error:'Categoria inválida para este estabelecimento.'},400);
   const current=await db.prepare('SELECT sale_mode,stock_pool_id,image_url,name,custom_config_json,auto_image_disabled FROM products WHERE id=? AND tenant_id=? AND is_deleted=0').bind(id,tid).first<{sale_mode:string;stock_pool_id:string|null;image_url:string|null;name:string;custom_config_json:string|null;auto_image_disabled:number}>();
   if(!current)return c.json({error:'Produto não encontrado.'},404);
+  const stockQty=b.stockQty;
+  const expectedStockQty=b.expectedStockQty;
+  if(stockQty!==undefined){
+    if(current.stock_pool_id||!['unit','weight'].includes(current.sale_mode))
+      return c.json({error:'Este produto utiliza estoque por variação ou compartilhado.'},400);
+    if(!Number.isSafeInteger(stockQty)||stockQty<0||stockQty>1_000_000_000||
+       !Number.isSafeInteger(expectedStockQty)||expectedStockQty<0)
+      return c.json({error:'Informe uma quantidade de estoque válida.'},400);
+  }
   let configUpdate:string|undefined;
   if(b.customConfig!==undefined){
     if(current.sale_mode!=='unit'||current.stock_pool_id||!current.custom_config_json)return c.json({error:'Complementos só podem ser editados em produtos personalizáveis.'},400);
@@ -463,6 +472,28 @@ adminRoutes.patch('/products/:id',async(c)=>{
   for(const[k,v]of Object.entries(b)){const col=map[k]||k;if(allowed.includes(col)){if(['price_cents','unit_price_cents','unit_weight_grams','min_qty','step_qty'].includes(col)&&v!==null&&(!Number.isInteger(Number(v))||Number(v)<(col==='price_cents'?0:1)))return c.json({error:'Preço e quantidades devem ser válidos.'},400);sets.push(`${col}=?`);vals.push(typeof v==='boolean'?Number(v):v);}}
   if(configUpdate!==undefined){sets.push('custom_config_json=?');vals.push(configUpdate);}
   if(b.disableAutoImage===true||b.disableAutoImage===false||explicitImage){sets.push('auto_image_disabled=?');vals.push(disabled?1:0);}
+  if(stockQty!==undefined){
+    const time=new Date().toISOString();
+    sets.push('physical_qty=?','updated_at=?');
+    vals.push(stockQty,time);
+    try{
+      await runConditionalTransaction(db,[{
+        stmt:db.prepare(`INSERT INTO stock_movements(id,tenant_id,target_type,product_id,variant_id,stock_pool_id,target_name,movement_type,delta_physical,delta_reserved,physical_after,reserved_after,unit,actor_user_id,reason,created_at)
+          SELECT ?,tenant_id,'product',id,NULL,NULL,name,'manual_adjust',?-physical_qty,0,?,reserved_qty,CASE WHEN sale_mode='weight' THEN 'g' ELSE 'un' END,?,'Ajuste na edição do produto',?
+          FROM products WHERE id=? AND tenant_id=? AND is_deleted=0 AND physical_qty<>?`)
+          .bind(generateId(),stockQty,stockQty,c.get('authUser').sub,time,id,tid,stockQty)
+      },{
+        stmt:db.prepare(`UPDATE products SET ${sets.join(',')} WHERE id=? AND tenant_id=? AND is_deleted=0 AND physical_qty=? AND reserved_qty<=?`)
+          .bind(...vals,id,tid,expectedStockQty,stockQty),
+        requireChanges:1,
+        failErrorMessage:'O estoque mudou ou a quantidade é menor que a já reservada. Atualize o catálogo e tente novamente.'
+      }]);
+      return c.json({success:true});
+    }catch(e:any){
+      if(e.statusCode===409)return c.json({error:e.message},409);
+      throw e;
+    }
+  }
   if(!sets.length)return c.json({error:'Nenhum campo válido.'},400);
   sets.push('updated_at=?');vals.push(new Date().toISOString(),id,tid);
   const r=await db.prepare(`UPDATE products SET ${sets.join(',')} WHERE id=? AND tenant_id=? AND is_deleted=0`).bind(...vals).run();
